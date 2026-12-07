@@ -1,0 +1,13 @@
+{
+  "name": "taxi-helper-tests",
+  "private": true,
+  "description": "병원 택시 앱의 시험용 설정입니다. 앱(index.html)은 이 파일 없이도 그대로 돕니다.",
+  "scripts": {
+    "test": "node --test tests/ && playwright test",
+    "test:unit": "node --test tests/",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2"
+  }
+}
