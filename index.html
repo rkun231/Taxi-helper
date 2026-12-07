@@ -170,10 +170,37 @@
 const CENTER_GO   = "1899-1110";  // 병원 갈 때: 전남 센터
 const CENTER_HOME = "1668-2222";  // 집에 올 때: 광주 센터
 
+/* [시험 구간 시작: family] 여기부터 '시험 구간 끝'까지는 화면(document)과 저장소(localStorage)를 쓰지 않는 계산만 둔다.
+   tests/family.test.mjs 가 이 구간만 떼어 시험한다. 고친 뒤에는 저장소 폴더에서 node --test tests/ 를 돌린다 */
 const FAMILY_DEFAULT = ["아들", "며느리", "큰딸", "둘째딸", "셋째딸", "막내딸"].map(label => ({ label, phone: "" }));
+const digits = n => String(n || "").replace(/[^0-9]/g, "");
+/* 저장해 둔 글자(raw)를 넣으면 화면에 쓸 가족 목록이 나온다. 쓸 수 없는 저장값이면 null (설정 화면은 기본 6줄).
+   저장값을 읽는 길은 이 함수 하나뿐이다 */
+function readFamily(raw) {
+  if (!raw) return null;
+  let v;
+  try { v = JSON.parse(raw); } catch (e) { return null; }
+  /* 저장값이 목록 모양이 아니면(손상) 없는 것으로 본다. 항목도 {label, phone} 모양만 남긴다 */
+  if (!Array.isArray(v)) return null;
+  /* 호칭은 글자일 때만 쓴다(객체 등은 '가족'). 번호도 글자·숫자일 때만 */
+  const list = v.filter(f => f && typeof f === "object" && !Array.isArray(f))
+                .map(f => ({ label: (typeof f.label === "string" && f.label.trim()) ? f.label.trim() : "가족",
+                             phone: (typeof f.phone === "string" || typeof f.phone === "number") ? digits(f.phone) : "" }));
+  /* 정상 저장값은 기본 6줄 이상. 짧으면(옛 저장값 등) 기본 6줄을 원래 순서대로 세우고, 저장돼 있던 같은 호칭은 그 자리에 넣고,
+     기본에 없는 호칭(예: 외삼촌)은 그 아래에 붙인다. (예전엔 6줄에서 멈춰 '막내딸'이 빠졌음) */
+  if (list.length && list.length < FAMILY_DEFAULT.length) {
+    const rest = list.slice();
+    const base = FAMILY_DEFAULT.map(d => {
+      const k = rest.findIndex(f => f.label === d.label);
+      return k >= 0 ? rest.splice(k, 1)[0] : { ...d };
+    });
+    list.splice(0, list.length, ...base, ...rest);
+  }
+  return list.length ? list : null;   // 비었으면 없는 것으로(설정 화면은 기본 6줄)
+}
+/* [시험 구간 끝: family] */
 const KEY = "taxi-helper-family-v2";
 const $ = id => document.getElementById(id);
-const digits = n => String(n || "").replace(/[^0-9]/g, "");
 const tel = n => "tel:" + digits(n);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
 
@@ -203,30 +230,7 @@ function markBad(el) { el.setAttribute("aria-invalid", "true"); el.focus(); }
 function clearBad(root) { root.querySelectorAll('[aria-invalid]').forEach(el => el.removeAttribute("aria-invalid")); }
 
 let family = null;
-try {
-  const raw = localStorage.getItem(KEY);
-  if (raw) {
-    const v = JSON.parse(raw);
-    /* 저장값이 목록 모양이 아니면(손상) 없는 것으로 본다. 항목도 {label, phone} 모양만 남긴다 */
-    if (Array.isArray(v)) {
-      /* 호칭은 글자일 때만 쓴다(객체 등은 '가족'). 번호도 글자·숫자일 때만 */
-      const list = v.filter(f => f && typeof f === "object" && !Array.isArray(f))
-                    .map(f => ({ label: (typeof f.label === "string" && f.label.trim()) ? f.label.trim() : "가족",
-                                 phone: (typeof f.phone === "string" || typeof f.phone === "number") ? digits(f.phone) : "" }));
-      /* 정상 저장값은 기본 6줄 이상. 짧으면(옛 저장값 등) 기본 6줄을 원래 순서대로 세우고, 저장돼 있던 같은 호칭은 그 자리에 넣고,
-         기본에 없는 호칭(예: 외삼촌)은 그 아래에 붙인다. (예전엔 6줄에서 멈춰 '막내딸'이 빠졌음) */
-      if (list.length && list.length < FAMILY_DEFAULT.length) {
-        const rest = list.slice();
-        const base = FAMILY_DEFAULT.map(d => {
-          const k = rest.findIndex(f => f.label === d.label);
-          return k >= 0 ? rest.splice(k, 1)[0] : { ...d };
-        });
-        list.splice(0, list.length, ...base, ...rest);
-      }
-      family = list.length ? list : null;   // 비었으면 없는 것으로(설정 화면은 기본 6줄)
-    }
-  }
-} catch (e) {}
+try { family = readFamily(localStorage.getItem(KEY)); } catch (e) {}   // 저장소를 못 여는 폰(비밀 모드 등)은 없는 것으로
 
 const SAVE_FAIL = "저장하지 못했어요. 인터넷 앱의 비밀 모드를 꺼 주세요.";
 /* 번호 확인: 010 휴대폰은 11자리여야 함. 센터(1899-1110 같은 8자리)나 집 전화(02-, 062-)는 그대로 허용.
