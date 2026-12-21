@@ -61,6 +61,15 @@
   #s-setup .btns { position: sticky; bottom: 0; z-index: 5; margin: 0 -18px; padding: 10px 18px calc(10px + env(safe-area-inset-bottom, 0px)); background: #f6f5f1; border-top: 1px solid #d3d1c7; }
   /* 칸으로 이동할 때 아래 저장 줄에 가려지지 않게 */
   #s-setup input, #s-setup .box button { scroll-margin-bottom: 110px; }
+  /* 연락처에서 가져오기. 픽셀 예산: 단추 높이 56px(+ 화면 간격 16px), 글자는 한 줄(nowrap).
+     360px 폰에서 단추 안 글자 자리 약 288px, '📇 연락처에서 가져오기'는 약 260px */
+  .picker { display: flex; flex-direction: column; gap: 8px; }
+  .form .pick { background: #fff; border: 2px solid #185fa5; color: #185fa5; border-radius: 16px; padding: 0 14px; min-height: 56px; font-size: 22px; font-weight: 700; font-family: inherit; white-space: nowrap; cursor: pointer; }
+  .form .pick-list { display: flex; flex-direction: column; gap: 8px; }
+  .form .pick-num { background: #fff; border: 2px solid #1a1a18; color: #1a1a18; border-radius: 14px; padding: 0 12px; min-height: 56px; font-size: 22px; font-weight: 700; font-family: inherit; white-space: nowrap; cursor: pointer; }
+  .form .pick-msg { color: #0f6e56; font-size: 18px; font-weight: 700; line-height: 1.45; }
+  .form .pick-msg.bad { color: #a32d2d; }
+  .form .pick-msg:empty { display: none; }
   .form .err { color: #a32d2d; font-size: 18px; font-weight: 700; }
   .form .err:empty { display: none; }        /* 오류가 없을 때는 빈 줄을 차지하지 않게 */
   .form input[aria-invalid="true"] { border: 2px solid #a32d2d; background: #fff6f6; }
@@ -126,6 +135,12 @@
   <!-- 4. 다른 번호 추가 -->
   <section class="screen form" id="s-add">
     <h1>번호 추가</h1>
+    <div class="picker" id="pk-add">
+      <button class="pick" type="button" onclick="pickContact('add')"><span aria-hidden="true">📇</span> 연락처에서 가져오기</button>
+      <p class="note pick-off" hidden>이 휴대폰에서는 연락처를 불러올 수 없어요. 아래 칸에 손으로 적어 주세요.</p>
+      <div class="pick-msg" role="status"></div>
+      <div class="pick-list" hidden></div>
+    </div>
     <div class="box">
       <label>누구예요? (예: 외삼촌, 이웃집)
         <input type="text" id="a-label" autocomplete="off" aria-describedby="a-err">
@@ -146,6 +161,12 @@
     <h1>가족 번호 설정</h1>
     <p class="note">번호는 이 휴대폰 안에만 저장됩니다. 비워둔 사람은 화면에 나오지 않아요.</p>
     <a class="guide" href="https://rkun231.github.io/taxi-portfolio/assets/guide-family.webp" target="_blank" rel="noopener">사용 설명서 보기 ↗</a>
+    <div class="picker" id="pk-setup">
+      <button class="pick" type="button" onclick="pickContact('setup')"><span aria-hidden="true">📇</span> 연락처에서 가져오기</button>
+      <p class="note pick-off" hidden>이 휴대폰에서는 연락처를 불러올 수 없어요. 아래 칸에 손으로 적어 주세요.</p>
+      <div class="pick-msg" role="status"></div>
+      <div class="pick-list" hidden></div>
+    </div>
     <div class="box">
       <div id="f-family" style="display:flex;flex-direction:column;gap:10px"></div>
       <div class="tools">
@@ -199,6 +220,39 @@ function readFamily(raw) {
   return list.length ? list : null;   // 비었으면 없는 것으로(설정 화면은 기본 6줄)
 }
 /* [시험 구간 끝: family] */
+/* [시험 구간 시작: contact] 연락처에서 고른 한 사람의 이름·번호를 앱에 맞게 고치는 계산만 둔다(화면·저장소를 쓰지 않음).
+   tests/contact.test.mjs 가 family 구간과 함께 떼어 시험한다 */
+/* 이름 목록(연락처는 목록으로 준다)에서 첫 이름 하나. 없으면 "" */
+function contactName(names) {
+  for (const s of (Array.isArray(names) ? names : [names]))
+    if (typeof s === "string" && s.trim()) return s.trim().replace(/\s+/g, " ");
+  return "";
+}
+/* 번호 하나를 숫자만으로. 국가번호 +82·0082·00182 는 0으로 바꾼다(+82 10-… → 010…, +82 (0)10-… 도 같음).
+   다른 나라 번호는 tel: 로 바로 걸 수 없어서 null */
+function contactNumber(raw) {
+  const s = (typeof raw === "string" || typeof raw === "number") ? String(raw).trim() : "";
+  let d = digits(s);
+  if (!d) return "";
+  if (s.startsWith("+") || d.startsWith("00")) {
+    d = d.replace(/^00[1-9]?(?=82)/, "");
+    if (!d.startsWith("82")) return null;
+    d = "0" + d.slice(2).replace(/^0+/, "");
+  }
+  return d;
+}
+/* 한 사람의 번호 목록 → 겹치지 않는 번호들(휴대폰 010을 위로). 다른 나라 번호가 있었는지도 알려 준다 */
+function contactNumbers(tels) {
+  const nums = [];
+  let foreign = false;
+  for (const t of (Array.isArray(tels) ? tels : [tels])) {
+    const d = contactNumber(t);
+    if (d === null) foreign = true;
+    else if (d && !nums.includes(d)) nums.push(d);
+  }
+  return { nums: [...nums.filter(d => d.startsWith("010")), ...nums.filter(d => !d.startsWith("010"))], foreign };
+}
+/* [시험 구간 끝: contact] */
 const KEY = "taxi-helper-family-v2";
 const $ = id => document.getElementById(id);
 const tel = n => "tel:" + digits(n);
@@ -353,7 +407,7 @@ function openFamily() {
   show("s-family");
 }
 
-function openAdd() { $("a-label").value = ""; $("a-phone").value = ""; $("a-err").textContent = ""; clearBad($("s-add")); show("s-add"); }
+function openAdd() { $("a-label").value = ""; delete $("a-label").dataset.picked; $("a-phone").value = ""; $("a-err").textContent = ""; clearBad($("s-add")); resetPick("add"); show("s-add"); }
 function saveAdd() {
   const label = $("a-label").value.trim(), phone = $("a-phone").value.trim();
   $("a-err").textContent = "";
@@ -420,6 +474,7 @@ function setupErr(msg, row) {
 }
 function openSetup() {
   setupErr("");                                  // 오류 칸을 목록 밖 원래 자리로 (목록을 다시 그리기 전에)
+  resetPick("setup");
   const v = family || FAMILY_DEFAULT;
   $("f-family").innerHTML = v.map(rowHtml).join("");
   setEdit(false);
@@ -465,6 +520,85 @@ function saveSetup() {
   if (!persist()) { setupErr(SAVE_FAIL); return; }
   show("s-main");
   showSaved();
+}
+
+/* 연락처에서 가져오기 (안드로이드 크롬처럼 연락처 고르기를 지원하는 브라우저만. 아이폰 사파리 등은 안내 문구만 보임).
+   폰의 연락처 창에서 사람이 고른 한 명의 이름·번호만 받는다. 연락처 전체를 읽지 않고, 어디로도 보내지 않는다.
+   받은 값은 입력 칸에만 채운다. 저장은 원래대로 '추가하기'·'저장하기'를 눌러야 되고, 번호 검사도 그대로 거친다. */
+const CAN_PICK = !!(navigator.contacts && typeof navigator.contacts.select === "function");
+document.querySelectorAll(".picker").forEach(p => {
+  p.querySelector(".pick").hidden = !CAN_PICK;
+  p.querySelector(".pick-off").hidden = CAN_PICK;
+});
+function pickMsg(where, text, bad) {
+  const m = $("pk-" + where).querySelector(".pick-msg");
+  m.textContent = text || "";
+  m.classList.toggle("bad", !!bad);
+}
+function resetPick(where) {
+  const list = $("pk-" + where).querySelector(".pick-list");
+  list.hidden = true;
+  list.innerHTML = "";
+  pickMsg(where, "");
+}
+let picking = false;
+async function pickContact(where) {
+  if (picking || !CAN_PICK) return;      // 두 번 눌러도 연락처 창은 하나만
+  resetPick(where);
+  picking = true;
+  let got;
+  try { got = await navigator.contacts.select(["name", "tel"], { multiple: false }); }
+  catch (e) { pickMsg(where, "연락처를 열지 못했어요. 번호를 손으로 적어 주세요.", true); return; }
+  finally { picking = false; }
+  const c = Array.isArray(got) && got[0];
+  if (!c) return;                        // 고르지 않고 닫음: 아무것도 바꾸지 않는다
+  const name = contactName(c.name);
+  const { nums, foreign } = contactNumbers(c.tel);
+  if (!nums.length) {
+    pickMsg(where, foreign ? "다른 나라 번호는 넣을 수 없어요. 번호를 손으로 적어 주세요." : "고른 연락처에 전화번호가 없어요.", true);
+    return;
+  }
+  if (nums.length === 1) { fillContact(where, name, nums[0]); return; }
+  /* 번호가 여러 개: 넣을 번호를 누르게 한다 (휴대폰 번호가 위) */
+  const list = $("pk-" + where).querySelector(".pick-list");
+  list.innerHTML = nums.map(n => `<button class="pick-num" type="button">${esc(fmt(n))}</button>`).join("");
+  list.querySelectorAll(".pick-num").forEach((b, i) => { b.onclick = () => fillContact(where, name, nums[i]); });
+  list.hidden = false;
+  pickMsg(where, `번호가 ${nums.length}개 있어요. 넣을 번호를 누르세요.`);
+  list.querySelector(".pick-num").focus();
+}
+function fillContact(where, name, phone) {
+  resetPick(where);
+  if (where === "add") {
+    const L = $("a-label"), P = $("a-phone");
+    /* 이름 칸이 비어 있거나 전에 연락처에서 채운 그대로면 새 이름으로. 손으로 적은 호칭(예: 외삼촌)은 그대로 둔다 */
+    if (name && (!L.value.trim() || L.value === L.dataset.picked)) { L.value = name; L.dataset.picked = name; }
+    P.value = fmt(phone);
+    $("a-err").textContent = "";
+    clearBad($("s-add"));
+    pickMsg("add", L.value.trim() ? "가져왔어요. 맞으면 '추가하기'를 누르세요." : "번호를 가져왔어요. '누구예요?' 칸에 이름을 적어 주세요.");
+    return;
+  }
+  /* 설정 화면: 같은 호칭의 번호 빈 줄 → 호칭·번호가 둘 다 빈 줄 → 새 줄 순서로 넣는다.
+     새 줄은 addRow 를 쓰지 않는다(호칭 칸에 커서가 가서 폰 자판이 올라오지 않게) */
+  const rows = () => [...$("f-family").querySelectorAll(".pair")];
+  const noPhone = r => !digits(r.querySelector(".fp").value);
+  let row = (name && rows().find(r => noPhone(r) && r.querySelector(".fl").value.trim() === name))
+         || rows().find(r => noPhone(r) && !r.querySelector(".fl").value.trim());
+  if (!row) {
+    $("f-family").insertAdjacentHTML("beforeend", rowHtml({ label: "", phone: "" }, rows().length));
+    row = rows().pop();
+  }
+  const fl = row.querySelector(".fl"), fp = row.querySelector(".fp");
+  if (!fl.value.trim()) fl.value = name;
+  fp.value = fmt(phone);
+  [fl, fp].forEach(el => { el.removeAttribute("aria-invalid"); el.removeAttribute("aria-describedby"); });
+  if ($("f-err").previousElementSibling === row) setupErr("");   // 이 줄 밑 오류 문구도 치움
+  renumber();
+  fp.scrollIntoView({ block: "nearest" });
+  const who = fl.value.trim();
+  pickMsg("setup", `${rows().indexOf(row) + 1}번째 줄${who ? `(${who})` : ""}에 넣었어요. ` +
+    (who ? "'저장하기'를 눌러야 저장돼요." : "호칭 칸에 누구인지 적고 '저장하기'를 누르세요."));
 }
 
 show("s-main");
